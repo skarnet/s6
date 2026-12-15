@@ -31,7 +31,7 @@ the application program on the s6-ipcserver command line.
 <h2> Interface </h2>
 
 <pre>
-     s6-ipcserver-access [ -v <em>verbosity</em> ] [ -E | -e ] [ -l <em>localname</em> ] [ -i <em>rulesdir</em> | -x <em>rulesfile</em> ] <em>prog...</em>
+     s6-ipcserver-access [ -v <em>verbosity</em> ] [ -E | -e ] [ -A | -a ] [ -l <em>localname</em> ] [ -i <em>rulesdir</em> | -x <em>rulesfile</em> ] <em>prog...</em>
 </pre>
 
 <ul>
@@ -93,6 +93,12 @@ set by s6-ipcserver-access, as well as those set by
 <a href="s6-ipcserver.html">s6-ipcserver</a>, will be unset instead. </li>
  <li> <tt>-e</tt>&nbsp;: set up environment variables normally.
 This is the default. </li>
+ <li> <tt>-A</tt>&nbsp;: do not accept by default. If the uid and gid of the client
+do not match any rule in the ruleset, deny the connection. This is the
+default. Also, all connections are denied unless a ruleset is provided. </li>
+ <li> <tt>-a</tt>&nbsp;: accept by default. If the uid and gid of the client
+do not match any rule in the ruleset, accept the connection. Also accept all
+connections if no ruleset is provided. </li>
  <li> <tt>-l&nbsp;<em>localname</em></tt>&nbsp;: use <em>localname</em>
 as the value for the ${PROTO}LOCALPATH environment variable, instead of
 looking it up via getsockname(). </li>
@@ -148,7 +154,7 @@ function. In other words, it tries to match:
 
 <p>
  in that order. If no S6_ACCESSRULES_ALLOW result can be obtained,
-the connection is denied.
+the connection is denied unless the <tt>-a</tt> option has been given.
 </p>
 
 <h2> Environment and executable modifications </h2>

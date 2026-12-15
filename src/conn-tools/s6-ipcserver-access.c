@@ -7,12 +7,10 @@
 
 #include <skalibs/gccattributes.h>
 #include <skalibs/types.h>
-#include <skalibs/strerr.h>
-#include <skalibs/sgetopt.h>
+#include <skalibs/envexec.h>
 #include <skalibs/cdb.h>
 #include <skalibs/djbunix.h>
 #include <skalibs/socket.h>
-#include <skalibs/exec.h>
 
 #include <s6/config.h>
 #include <s6/accessrules.h>
@@ -21,130 +19,133 @@
 #include <execline/config.h>
 #endif
 
-#define USAGE "s6-ipcserver-access [ -v verbosity ] [ -e | -E ] [ -l localname ] [ -i rulesdir | -x rulesfile ] prog..."
+#define NAME "s6-ipcserver-access"
+#define USAGE NAME " [ -v verbosity ] [ -e | -E ] [ -l localname ] [ -i rulesdir | -x rulesfile ] prog..."
+
+#define dieusage() strerr_dieusage(100, USAGE)
+#define dienomem() strerr_diefusys(111, "update environment")
+#define X() strerr_dief(101, "internal inconsistency. Please submit a bug-report.")
+
+enum golb_e
+{
+  GOLB_NOENV = 0x01,
+  GOLB_ACCEPT = 0x02
+} ;
+
+enum gola_e
+{
+  GOLA_VERBOSITY,
+  GOLA_LOCALNAME,
+  GOLA_RULESDIR,
+  GOLA_RULESFILE,
+  GOLA_N
+} ;
 
 static unsigned int verbosity = 1 ;
-
- /* Utility functions */
-
-static inline void dieusage (void) gccattr_noreturn ;
-static inline void dieusage ()
-{
-  strerr_dieusage(100, USAGE) ;
-}
-
-static inline void dienomem (void) gccattr_noreturn ;
-static inline void dienomem ()
-{
-  strerr_diefu1sys(111, "update environment") ;
-}
-
-static inline void X (void) gccattr_noreturn ;
-static inline void X ()
-{
-  strerr_dief1x(101, "internal inconsistency. Please submit a bug-report.") ;
-}
 
 
  /* Logging */
 
-static void logit (pid_t pid, uid_t uid, gid_t gid, int h)
+static inline void log_accept (uid_t uid, gid_t gid)
 {
-  char fmtpid[PID_FMT] ;
   char fmtuid[UID_FMT] ;
   char fmtgid[GID_FMT] ;
-  fmtpid[pid_fmt(fmtpid, pid)] = 0 ;
   fmtuid[uid_fmt(fmtuid, uid)] = 0 ;
   fmtgid[gid_fmt(fmtgid, gid)] = 0 ;
-  if (h) strerr_warni7x("allow", " pid ", fmtpid, " uid ", fmtuid, " gid ", fmtgid) ;
-  else strerr_warni7sys("deny", " pid ", fmtpid, " uid ", fmtuid, " gid ", fmtgid) ;
+  strerr_warni("allow", " uid ", fmtuid, " gid ", fmtgid) ;
 }
 
-static inline void log_accept (pid_t pid, uid_t uid, gid_t gid)
+static inline void die_deny (uid_t uid, gid_t gid, char const *reason)
 {
-  logit(pid, uid, gid, 1) ;
-}
-
-static inline void log_deny (pid_t pid, uid_t uid, gid_t gid)
-{
-  logit(pid, uid, gid, 0) ;
+  char fmtuid[UID_FMT] ;
+  char fmtgid[GID_FMT] ;
+  fmtuid[uid_fmt(fmtuid, uid)] = 0 ;
+  fmtgid[gid_fmt(fmtgid, gid)] = 0 ;
+  strerr_warni("deny",  " uid ", fmtuid, " gid ", fmtgid, " (", reason, ")") ;
+  _exit(1) ;
 }
 
 
  /* Checking */
 
-static s6_accessrules_result_t check_cdb (uid_t uid, gid_t gid, char const *file, s6_accessrules_params_t *params)
+static inline s6_accessrules_result_t check_cdb (uid_t uid, gid_t gid, char const *file, s6_accessrules_params_t *params)
 {
   cdb c = CDB_ZERO ;
   s6_accessrules_result_t r ;
-  if (!cdb_init(&c, file)) strerr_diefu2sys(111, "cdb_init ", file) ;
+  if (!cdb_init(&c, file)) strerr_diefusys(111, "cdb_init ", file) ;
   r = s6_accessrules_uidgid_cdb(uid, gid, &c, params) ;
   cdb_free(&c) ;
   return r ;
 }
 
-static inline int check (s6_accessrules_params_t *params, char const *rules, unsigned int rulestype, uid_t uid, gid_t gid)
+static inline void check (s6_accessrules_params_t *params, char const *rulesfile, char const *rulesdir, uid_t uid, gid_t gid, int defaultaccept)
 {
-  char const *x = "" ;
-  s6_accessrules_result_t r ;
-  switch (rulestype)
+  char const *what ;
+  char const *where ;
+  s6_accessrules_result_t r = S6_ACCESSRULES_NOTFOUND ;
+  if (rulesdir)
   {
-    case 0 :
-      if (verbosity >= 2) strerr_warnw1x("invoked without a ruleset!") ;
-      return 1 ;
-    case 1 :
-      r = s6_accessrules_uidgid_fs(uid, gid, rules, params) ;
-      x = "fs" ;
-      break ;
-    case 2 :
-      r = check_cdb(uid, gid, rules, params) ;
-      x = "cdb" ;
-      break ;
-    default : X() ;
+    what = "fs" ;
+    where = rulesdir ;
+    r = s6_accessrules_uidgid_fs(uid, gid, rulesdir, params) ;
   }
+  else if (rulesfile)
+  {
+    what = "cdb" ;
+    where = rulesfile ;
+    r = check_cdb(uid, gid, rulesfile, params) ;
+  }
+  else if (verbosity >= 2) strerr_warnw("invoked without a ruleset!") ;
+
   switch (r)
   {
-    case S6_ACCESSRULES_ERROR : strerr_diefu4sys(111, "check ", x, " ruleset in ", rules) ;
-    case S6_ACCESSRULES_ALLOW :    return 1 ;
-    case S6_ACCESSRULES_DENY :     return (errno = EACCES, 0) ;
-    case S6_ACCESSRULES_NOTFOUND : return (errno = ENOENT, 0) ;
+    case S6_ACCESSRULES_ERROR : strerr_diefusys(111, "check ", what, " ruleset in ", where) ;
+    case S6_ACCESSRULES_ALLOW : return ;
+    case S6_ACCESSRULES_DENY : die_deny(uid, gid, "explicit") ;
+    case S6_ACCESSRULES_NOTFOUND : if (defaultaccept) return ; else die_deny(uid, gid, "default policy") ;
     default : X() ;
   }
 }
 
 int main (int argc, char const *const *argv)
 {
+  static gol_bool const rgolb[] =
+  {
+    { .so = 'e', .lo = "environment", .clear = GOLB_NOENV, .set = 0 },
+    { .so = 'E', .lo = "no-environment", .clear = 0, .set = GOLB_NOENV },
+    { .so = 'A', .lo = "no-default-accept", .clear = GOLB_ACCEPT, .set = 0 },
+    { .so = 'a', .lo = "default-accept", .clear = 0, .set = GOLB_ACCEPT },
+  } ;
+  static gol_arg const rgola[] =
+  {
+    { .so = 'v', .lo = "verbosity", .i = GOLA_VERBOSITY },
+    { .so = 'l', .lo = "localname", .i = GOLA_LOCALNAME },
+    { .so = 'i', .lo = "rulesdir", .i = GOLA_RULESDIR },
+    { .so = 'x', .lo = "rulesfile", .i = GOLA_RULESFILE },
+  } ;
+  uint64_t wgolb = 0 ;
+  char const *wgola[GOLA_N] = { 0 } ;
   s6_accessrules_params_t params = S6_ACCESSRULES_PARAMS_ZERO ;
-  char const *rules = 0 ;
-  char const *localname = 0 ;
   char const *proto ;
   size_t protolen ;
   uid_t uid = 0 ;
   gid_t gid = 0 ;
-  unsigned int rulestype = 0 ;
-  int doenv = 1 ;
-  PROG = "s6-ipcserver-access" ;
+  char prog_storage[PROG_pid_len(NAME)] ;
+  PROG_pid_fill(prog_storage, NAME) ;
+  PROG = prog_storage ;
+
   {
-    subgetopt l = SUBGETOPT_ZERO ;
-    for (;;)
-    {
-      int opt = subgetopt_r(argc, argv, "v:Eel:i:x:", &l) ;
-      if (opt == -1) break ;
-      switch (opt)
-      {
-        case 'v' : if (!uint0_scan(l.arg, &verbosity)) dieusage() ; break ;
-        case 'E' : doenv = 0 ; break ;
-        case 'e' : doenv = 1 ; break ;
-        case 'l' : localname = l.arg ; break ;
-        case 'i' : rules = l.arg ; rulestype = 1 ; break ;
-        case 'x' : rules = l.arg ; rulestype = 2 ; break ;
-        default : dieusage() ;
-      }
-    }
-    argc -= l.ind ; argv += l.ind ;
+    unsigned int golc = GOL_main(argc, argv, rgolb, rgola, &wgolb, wgola) ;
+    argc -= golc ; argv += golc ;
+    if (!argc) dieusage() ;
   }
-  if (!argc) dieusage() ;
+
   if (!*argv[0]) dieusage() ;
+
+  if (wgola[GOLA_VERBOSITY])
+  {
+    if (!uint0_scan(wgola[GOLA_VERBOSITY], &verbosity)) dieusage() ;
+  }
 
   proto = getenv("PROTO") ;
   if (!proto) strerr_dienotset(100, "PROTO") ;
@@ -164,33 +165,10 @@ int main (int argc, char const *const *argv)
     if (!gid0_scan(x, &gid)) strerr_dieinvalid(100, tmp) ;
   }
 
-  if (check(&params, rules, rulestype, uid, gid)) goto accepted ;
+  check(&params, wgola[GOLA_RULESFILE], wgola[GOLA_RULESDIR], uid, gid, !!(wgolb & GOLB_ACCEPT)) ;
+  if (verbosity) log_accept(uid, gid) ;
 
-  if (verbosity >= 2) log_deny(getpid(), uid, gid) ;
-  return 1 ;
-
- accepted:
-  if (verbosity) log_accept(getpid(), uid, gid) ;
-
-  if (doenv)
-  {
-    char tmp[protolen + 10] ;
-    memcpy(tmp, proto, protolen) ;
-    memcpy(tmp + protolen, "LOCALPATH", 10) ;
-    if (localname)
-    {
-      if (!env_addmodif(&params.env, tmp, localname)) dienomem() ;
-    }
-    else
-    {
-      char curname[IPCPATH_MAX+1] ;
-      int dummy ;
-      if (ipc_local(0, curname, IPCPATH_MAX+1, &dummy) < 0)
-        strerr_diefu1sys(111, "ipc_local") ;
-      if (!env_addmodif(&params.env, tmp, curname)) dienomem() ;
-    }
-  }
-  else
+  if (wgolb & GOLB_NOENV)
   {
     char tmp[protolen + 11] ;
     memcpy(tmp, proto, protolen) ;
@@ -206,6 +184,24 @@ int main (int argc, char const *const *argv)
     memcpy(tmp + protolen, "CONNNUM", 8) ;
     if (!env_addmodif(&params.env, tmp, 0)) dienomem() ;
   }
+  else
+  {
+    char tmp[protolen + 10] ;
+    memcpy(tmp, proto, protolen) ;
+    memcpy(tmp + protolen, "LOCALPATH", 10) ;
+    if (wgola[GOLA_LOCALNAME])
+    {
+      if (!env_addmodif(&params.env, tmp, wgola[GOLA_LOCALNAME])) dienomem() ;
+    }
+    else
+    {
+      char curname[IPCPATH_MAX+1] ;
+      int dummy ;
+      if (ipc_local(0, curname, IPCPATH_MAX+1, &dummy) < 0)
+        strerr_diefusys(111, "ipc_local") ;
+      if (!env_addmodif(&params.env, tmp, curname)) dienomem() ;
+    }
+  }
 
   if (params.exec.len)
 #ifdef S6_USE_EXECLINE
@@ -214,7 +210,7 @@ int main (int argc, char const *const *argv)
     xmexec_m((char const *const *)specialargv, params.env.s, params.env.len) ;
   }
 #else
-  strerr_warnw1x("exec file found but ignored because s6 was compiled without execline support!") ;
+  strerr_warnw("exec file found but ignored because s6 was compiled without execline support!") ;
 #endif
   xmexec_m(argv, params.env.s, params.env.len) ;
 }

@@ -1,10 +1,11 @@
 Changelog for s6.
 
-In 2.15.1.2
+In 2.15.2.0
 -----------
 
  - Bugfixes.
  - Addition of a (very) small Code of Conduct in CONTRIBUTING.
+ - New -A and -a options to s6-ipcserver-access.
 
 
 In 2.15.1.1
