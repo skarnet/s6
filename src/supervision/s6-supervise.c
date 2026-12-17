@@ -717,7 +717,7 @@ static inline void handle_control (int fd)
     else
     {
       size_t pos = byte_chr("abqhkti12pcyrlPCKoduDUxOQ", 25, c) ;
-      if (pos < 24) (*actions[state][V_a + pos])() ;
+      if (pos < 25) (*actions[state][V_a + pos])() ;
     }
   }
 }
