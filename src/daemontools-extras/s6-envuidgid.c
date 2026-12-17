@@ -72,8 +72,8 @@ int main (int argc, char *const *argv)
   unsigned int what = 7 ;
   int numfallback = 0 ;
   int insist = 1 ;
-  uid_t uid ;
-  gid_t gid ;
+  uid_t uid = 0 ;
+  gid_t gid = 0 ;
   size_t n ;
   gid_t tab[NGROUPS_MAX] ;
   PROG = "s6-envuidgid" ;

@@ -54,7 +54,7 @@ int main (int argc, char const *const *argv, char const *const *envp)
     size_t n = genalloc_len(s6_fdholder_fd_t, &dump) ;
     size_t pos = 0 ;
     unsigned int i = 0 ;
-    char modifs[7 + UINT_FMT + (25 + TIMESTAMP + 4 * UINT_FMT) * n] ;
+    char modifs[7 + UINT_FMT + (27 + TIMESTAMP + 4 * UINT_FMT + S6_FDHOLDER_ID_SIZE) * n] ;
     if (n > UINT_MAX) strerr_dief1x(100, "dump exceeds maximum size") ;
     memcpy(modifs + pos, "S6_FD#=", 7) ; pos += 7 ;
     pos += uint_fmt(modifs + pos, n) ;

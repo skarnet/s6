@@ -10,7 +10,6 @@
 
 #include <skalibs/types.h>
 #include <skalibs/sgetopt.h>
-#include <skalibs/allreadwrite.h>
 #include <skalibs/buffer.h>
 #include <skalibs/error.h>
 #include <skalibs/strerr.h>
@@ -180,15 +179,23 @@ int main (int argc, char const *const *argv)
       {
         if (usock)
         {
-          r = sanitize_read(fd_recv(x[2].fd, line, linelen + 1, 0)) ;
-          if (r == -1) strerr_diefu1sys(111, "recv") ;
+          r = fd_recv(x[2].fd, line, linelen + 1, 0) ;
+          if (r == -1)
+          {
+            if (error_isagain(errno)) r = 0 ;
+            else strerr_diefu1sys(111, "recv") ;
+          }
         }
         else
         {
           ip46 ip ;
           uint16_t port ;
-          r = sanitize_read(socket_recv46(x[2].fd, line, linelen + 1, &ip, &port, is6)) ;
-          if (r == -1) strerr_diefu1sys(111, "recv") ;
+          r = socket_recv46(x[2].fd, line, linelen + 1, &ip, &port, is6) ;
+          if (r == -1)
+          {
+            if (error_isagain(errno)) r = 0 ;
+            else strerr_diefu1sys(111, "recv") ;
+          }
           if (r)
           {
             char fmt[IP46_FMT + UINT16_FMT + 3] ;
